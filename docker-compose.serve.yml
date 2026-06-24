@@ -1,0 +1,29 @@
+# Standalone deploy of the Rust OpenAI-compatible TTS front, talking to the
+# SHARED Triton from deploy/openai-sdk-voice (which now also hosts omnivoice_tts).
+# Triton/encoder/ingest are NOT started here — only the Rust server.
+#
+#   docker compose -f docker-compose.serve.yml up -d
+services:
+  tts-server:
+    image: omnivoice-tts-server:latest
+    container_name: omnivoice-tts-server
+    ports:
+      - "${TTS_SERVER_PORT:-8950}:8080"
+    environment:
+      - TRITON_URL=http://triton:8000          # resolves on the shared network
+      - LISTEN_ADDR=0.0.0.0:8080
+      - REQUEST_TIMEOUT_SECS=300
+      - MAX_RETRIES=3
+      - MAX_BODY_SIZE_MB=10
+      - TTS_MODEL_NAME=omnivoice_tts
+      - DEFAULT_VOICE=${OMNIVOICE_DEFAULT_VOICE:-son-tung}
+      - DEFAULT_RESPONSE_FORMAT=${DEFAULT_RESPONSE_FORMAT:-wav}
+      - API_KEYS=${API_KEYS:-}
+    networks:
+      - shared
+    restart: unless-stopped
+
+networks:
+  shared:
+    name: openai-sdk-voice_default
+    external: true

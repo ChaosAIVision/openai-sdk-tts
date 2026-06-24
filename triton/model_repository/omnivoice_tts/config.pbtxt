@@ -1,0 +1,54 @@
+name: "omnivoice_tts"
+backend: "python"
+max_batch_size: 1
+
+input [
+  {
+    name: "text"
+    data_type: TYPE_STRING
+    dims: [ 1 ]
+  },
+  {
+    name: "params_json"
+    data_type: TYPE_STRING
+    dims: [ 1 ]
+    optional: true
+  }
+]
+
+output [
+  {
+    name: "audio_b64"
+    data_type: TYPE_STRING
+    dims: [ 1 ]
+  },
+  {
+    name: "meta_json"
+    data_type: TYPE_STRING
+    dims: [ 1 ]
+  }
+]
+
+instance_group [
+  {
+    count: 1
+    kind: KIND_GPU
+  }
+]
+
+parameters {
+  key: "onnx_model_repo"
+  value: { string_value: "ChaosAIVision/omni-onnx-finetunned-vn-en" }
+}
+parameters {
+  key: "language"
+  value: { string_value: "vi" }
+}
+parameters {
+  key: "default_voice"
+  value: { string_value: "son-tung" }
+}
+parameters {
+  key: "voices_dir"
+  value: { string_value: "/voices" }
+}

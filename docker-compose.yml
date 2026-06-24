@@ -1,0 +1,106 @@
+# OmniVoice OpenAI-compatible TTS stack.
+#
+#   triton      : Triton Inference Server hosting OmniVoice voice-cloning TTS (GPU)
+#   tts-server  : Rust OpenAI-compatible front exposing POST /v1/audio/speech
+#
+# Host ports (the existing openai-sdk-voice stack already uses 8844-8847):
+#   tts-server   8950 -> 8080
+#   triton HTTP  8951 -> 8000
+#   triton gRPC  8952 -> 8001
+#   triton stats 8953 -> 8002
+services:
+  triton:
+    build:
+      # Self-contained: the ONNX backend installs no torch and no OmniVoice.
+      context: ./triton
+      dockerfile: Dockerfile
+    image: omnivoice-tts-triton:latest
+    volumes:
+      # ONNX ships inside the model repository at omnivoice_tts/1/onnx — bundled,
+      # no HF re-download on down/up.
+      - ./triton/model_repository:/models
+      - ./voices:/voices:ro
+      - hf-cache:/root/.cache/huggingface
+    ports:
+      - "8951:8000"
+      - "8952:8001"
+      - "8953:8002"
+    environment:
+      # Falls back to this HF repo only if the bundled onnx/manifest.json is absent.
+      - ONNX_MODEL_REPO=${ONNX_MODEL_REPO:-ChaosAIVision/omni-onnx-finetunned-vn-en}
+      - OMNIVOICE_LANGUAGE=${OMNIVOICE_LANGUAGE:-vi}
+      - OMNIVOICE_DEFAULT_VOICE=${OMNIVOICE_DEFAULT_VOICE:-son-tung}
+    command: >
+      tritonserver
+      --model-repository=/models
+      --model-control-mode=explicit
+      --load-model=omnivoice_tts
+      --log-verbose=0
+      --backend-config=python,stub-timeout-seconds=300
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/v2/health/ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 300s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  tts-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: omnivoice-tts-server:latest
+    ports:
+      - "${TTS_SERVER_PORT:-8950}:8080"
+    environment:
+      - TRITON_URL=http://triton:8000
+      - LISTEN_ADDR=0.0.0.0:8080
+      - REQUEST_TIMEOUT_SECS=300
+      - MAX_RETRIES=3
+      - MAX_BODY_SIZE_MB=10
+      - TTS_MODEL_NAME=omnivoice_tts
+      - DEFAULT_VOICE=${OMNIVOICE_DEFAULT_VOICE:-son-tung}
+      - DEFAULT_RESPONSE_FORMAT=${DEFAULT_RESPONSE_FORMAT:-wav}
+      - API_KEYS=${API_KEYS:-}
+    depends_on:
+      triton:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Voice ingest — NOT started by default. Bring up only when enrolling a voice:
+  #   docker compose --profile ingest up -d --build ingest
+  #   curl -F file=@clip.mp3 -F voice=newvoice -F gender=male -F region=north \
+  #        -F age=middle http://localhost:8954/voices
+  # It writes <voice>.npy/.txt into the shared voices/ volume; the serving
+  # backend picks the new voice up lazily (no restart). Holds the encoder +
+  # whisper so the serving stack stays light.
+  ingest:
+    build:
+      context: ./ingest
+      dockerfile: Dockerfile
+    image: omnivoice-tts-ingest:latest
+    profiles: ["ingest"]
+    ports:
+      - "${INGEST_PORT:-8954}:8080"
+    volumes:
+      - ./voices:/voices
+      - ./models/encoder:/opt/encoder:ro      # bundled encoder ONNX
+      - hf-cache:/root/.cache/huggingface
+    environment:
+      - VOICES_DIR=/voices
+      - ONNX_ENCODER_DIR=/opt/encoder
+      - ONNX_ENCODER_REPO=${ONNX_ENCODER_REPO:-gluschenko/higgs-audio-v2-tokenizer-onnx}
+      - WHISPER_MODEL=${WHISPER_MODEL:-small}
+      - WHISPER_LANGUAGE=${OMNIVOICE_LANGUAGE:-vi}
+      # - HF_ENDPOINT=https://hf-mirror.com
+    restart: unless-stopped
+
+volumes:
+  hf-cache:

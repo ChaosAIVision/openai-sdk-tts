@@ -1,0 +1,11 @@
+/target
+Cargo.lock
+.env
+**/__pycache__/
+*.pyc
+
+# Bundled ONNX weights (~3 GB) — populate locally, do not push to remote.
+# Re-create with: ./download_models.sh  (or let the services fall back to HF)
+/triton/model_repository/omnivoice_tts/1/onnx/
+/models/
+samples/

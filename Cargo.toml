@@ -1,0 +1,26 @@
+[package]
+name = "openai-sdk-tts"
+version = "0.1.0"
+edition = "2021"
+description = "OpenAI-compatible text-to-speech wrapper for OmniVoice on Triton"
+
+[[bin]]
+name = "tts-server"
+path = "src/main.rs"
+
+[lib]
+name = "openai_sdk_tts"
+path = "src/lib.rs"
+
+[dependencies]
+axum = "0.7"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tower-http = { version = "0.5", features = ["cors", "trace", "limit"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
